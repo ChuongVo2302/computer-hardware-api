@@ -1,0 +1,25 @@
+# Local development database.
+# Start:  docker compose up -d
+# Stop:   docker compose down        (add -v to also delete the data volume)
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: hardwarestore-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-hardwarestore}
+      POSTGRES_USER: ${DB_USERNAME:-hardwarestore}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-hardwarestore}
+    ports:
+      # Host port 5433 (not 5432) so it does not clash with a PostgreSQL installed directly on the machine.
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18+ stores data under /var/lib/postgresql/<version>/..., so mount the parent folder.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
