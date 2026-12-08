@@ -13,7 +13,8 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
 - [x] Phase 3 — categories, brands, products (public GET / ADMIN writes, slugs generated from names,
   product search with JPA Specifications: category/brand slug, price range, text, whitelisted sort;
   JSONB specs, image URLs, soft delete, PATCH stock, @Version on Product, seed catalog in V6)
-- [ ] Phase 4 — cart
+- [x] Phase 4 — cart (CUSTOMER-only, one cart per user created on first add, re-adding merges quantity,
+  max 10 per product and never above stock, live prices (snapshot at checkout), unavailable items flagged, V7)
 - [ ] Phase 5 — orders/checkout
 - [ ] Phase 6 — payment (mock)
 - [ ] Phase 7 — end-to-end test, coverage report, README polish
@@ -23,7 +24,8 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
 - Java 25, Spring Boot 4.2, Maven (via Maven Wrapper `mvnw`, no global Maven install needed)
 - Spring Web MVC, Spring Data JPA (Hibernate), Spring Security + JWT (jjwt)
 - PostgreSQL 18 via Docker Compose (`compose.yaml`); Flyway for schema migrations
-- Bean Validation (jakarta.validation), Lombok, MapStruct (DTO mapping)
+- Bean Validation (jakarta.validation), Lombok
+- DTO mapping: hand-written static `from()` factory methods on the response records (no MapStruct, see Decisions)
 - springdoc-openapi (Swagger UI) for API docs
 - Testing: JUnit 5, Mockito, Spring Boot Test, Testcontainers (PostgreSQL)
 
@@ -145,6 +147,10 @@ Examples per phase:
 - In scope for v1: **refresh tokens** (access ~15 min, refresh ~7 days stored in DB, rotation on refresh, revoke on logout)
   and **Docker + CI** (multi-stage Dockerfile, docker-compose with app + db, GitHub Actions running `mvn verify`)
 - Deferred: PC build compatibility check, reviews/ratings
+- **No MapStruct.** DTOs are small, and request → entity mapping contains business logic (trimming, slug generation,
+  SKU normalization, category/brand lookups that fail with 400), which belongs in the service, not in a mapper.
+  Entity → DTO mapping uses static `XxxResponse.from(entity)` methods. Revisit if DTOs grow large or repetitive
+  (e.g. in Phase 5 orders); MapStruct can then replace the `from()` methods one at a time.
 - **No message broker in v1.** Use Spring application events instead: publish `OrderPaidEvent` / `OrderCancelledEvent`,
   handle them with `@TransactionalEventListener(phase = AFTER_COMMIT)` (e.g. log + mock confirmation email).
   A real message queue (RabbitMQ, with a consumer that sends emails, retries and a dead-letter queue) is an optional stretch phase.

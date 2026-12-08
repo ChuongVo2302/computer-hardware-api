@@ -23,6 +23,9 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @EntityGraph(attributePaths = {"category", "brand", "imageUrls"})
     Optional<Product> findBySlugAndActiveTrue(String slug);
 
+    /** Only products still in the catalog can be put in a cart. */
+    Optional<Product> findByIdAndActiveTrue(Long id);
+
     boolean existsBySku(String sku);
 
     boolean existsBySkuAndIdNot(String sku, Long id);
