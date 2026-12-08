@@ -1,21 +1,29 @@
 package com.example.hardwarestore.auth;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
  * Security rules.
- * <p>
- * Phase 1 (now): only API docs are public, everything else needs a login (returns 401).
- * Phase 2: adds the JWT filter, /auth/** endpoints and role rules (CUSTOMER / ADMIN).
+ * <ul>
+ *   <li>Public: API docs and /api/v1/auth/** (register, login, refresh, logout).</li>
+ *   <li>ADMIN only: /api/v1/admin/**.</li>
+ *   <li>Everything else: any logged-in user.</li>
+ * </ul>
+ * Login state comes only from the JWT access token (see {@link JwtAuthFilter}); there are no server sessions.
  */
 @Configuration
+@EnableConfigurationProperties(JwtProperties.class)
+@RequiredArgsConstructor
 public class SecurityConfig {
 
     private static final String[] PUBLIC_DOCS = {
@@ -24,12 +32,15 @@ public class SecurityConfig {
             "/v3/api-docs/**",
     };
 
+    private final JwtService jwtService;
+    private final SecurityErrorHandler securityErrorHandler;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 // CSRF protects browser sessions that use cookies. We use tokens in a header, so it is not needed.
                 .csrf(AbstractHttpConfigurer::disable)
-                // No server-side session: every request must prove who it is (with a JWT from Phase 2).
+                // No server-side session: every request must prove who it is with a JWT.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Turn off the default login page and browser login popup.
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -38,10 +49,21 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_DOCS).permitAll()
                         // Spring forwards errors to /error; keep it public so error bodies are not hidden by a 401.
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers("/api/v1/auth/**").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
-                // Not logged in -> 401 Unauthorized (instead of Spring's default 403).
-                .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
-
+                // Read the JWT before Spring's own login filter would run.
+                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+                // Not logged in -> 401, wrong role -> 403, both with our JSON error body.
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(securityErrorHandler)
+                        .accessDeniedHandler(securityErrorHandler));
         return http.build();
+    }
+
+    /** BCrypt: slow on purpose and salted, so stolen hashes are hard to crack. */
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
     }
 }

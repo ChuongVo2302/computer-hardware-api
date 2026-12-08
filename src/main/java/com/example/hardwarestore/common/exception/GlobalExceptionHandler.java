@@ -2,6 +2,8 @@ package com.example.hardwarestore.common.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,7 +16,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -83,16 +84,29 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", request, Map.of());
     }
 
+    /** e.g. ?sort=password on a paged endpoint: the field does not exist. */
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ResponseEntity<ErrorResponse> handleBadSortProperty(PropertyReferenceException ex,
+                                                               HttpServletRequest request) {
+        String message = "Unknown sort property '%s'".formatted(ex.getPropertyName());
+        return build(HttpStatus.BAD_REQUEST, message, request, Map.of());
+    }
+
+    /**
+     * A database constraint was broken, e.g. two people registering the same email at the same moment:
+     * both pass the "email exists?" check, then the unique index rejects the second insert.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex,
+                                                             HttpServletRequest request) {
+        log.warn("Data integrity violation on {} {}: {}", request.getMethod(), request.getRequestURI(),
+                ex.getMostSpecificCause().getMessage());
+        return build(HttpStatus.CONFLICT, "The request conflicts with existing data", request, Map.of());
+    }
+
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message,
                                                 HttpServletRequest request, Map<String, String> fieldErrors) {
-        ErrorResponse body = new ErrorResponse(
-                Instant.now(),
-                status.value(),
-                status.getReasonPhrase(),
-                message,
-                request.getRequestURI(),
-                fieldErrors
-        );
+        ErrorResponse body = ErrorResponse.of(status, message, request.getRequestURI(), fieldErrors);
         return ResponseEntity.status(status).body(body);
     }
 }

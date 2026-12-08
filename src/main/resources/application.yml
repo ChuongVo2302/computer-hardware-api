@@ -23,6 +23,17 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  autoconfigure:
+    # Users come from our own database, so we don't want Spring's in-memory "user" with a generated password.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
+app:
+  jwt:
+    # Base64 key for signing access tokens (HS512, at least 64 bytes).
+    # The default is for local dev only: set JWT_SECRET in every real environment.
+    secret: ${JWT_SECRET:6H5e2eT3HSA3XM1nqyJU03hu0go1zorQ5g9PRnRuoP54snaKcU7lLIo1sVIDz9eAp0y1ArjaCskWI3tRrddFqA==}
+    access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${JWT_REFRESH_TOKEN_TTL:7d}
 
 server:
   port: ${SERVER_PORT:8080}

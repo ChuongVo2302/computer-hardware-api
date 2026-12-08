@@ -8,7 +8,8 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
 
 ## Progress
 - [x] Phase 1 — skeleton (Spring Boot 4.2 project, Postgres 18 in Docker on port 5433, Flyway, error handling, Swagger, base security)
-- [ ] Phase 2 — auth
+- [x] Phase 2 — auth (register/login/refresh/logout, JWT filter, refresh-token rotation with reuse detection,
+  GET/PUT /users/me, ADMIN-only GET /admin/users, seeded admin `admin@hardwarestore.local` / `Admin@12345`)
 - [ ] Phase 3 — categories, brands, products
 - [ ] Phase 4 — cart
 - [ ] Phase 5 — orders/checkout
