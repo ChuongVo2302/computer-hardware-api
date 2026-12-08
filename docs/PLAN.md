@@ -30,7 +30,12 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
   → DELIVERED → logout; JaCoCo 0.8.16: report on `mvnw test`, `mvnw verify` fails if any `*Service` < 70% lines;
   gaps filled: `BrandServiceTest`, `GlobalExceptionHandlerTest`, `ErrorResponseIT`; Mockito loaded as a `-javaagent`
   (JDK 25 warns about self-attach); README rewritten for the full API. ~97% line / ~92% branch coverage overall)
-- [ ] Phase 8 — Docker + CI
+- [x] Phase 8 — Docker + CI (multi-stage `Dockerfile`: JDK 25 build → JRE 25 runtime, layered jar extract,
+  non-root user, `HEALTHCHECK` on `/actuator/health`; Actuator added with only `health` exposed (public, no details,
+  liveness/readiness probes) + `HealthCheckIT`; `compose.yaml` gains an `app` service behind the `app` profile
+  (`docker compose up -d` is still DB-only), it reads `.env` and overrides DB host/port for the Docker network;
+  graceful shutdown; GitHub Actions `ci.yml`: `mvnw verify` + JaCoCo artifact, then build image, `compose up --wait`
+  and curl health + catalog)
 
 ## Tech stack
 - Java 25, Spring Boot 4.2, Maven (via Maven Wrapper `mvnw`, no global Maven install needed)
@@ -174,6 +179,9 @@ Examples per phase:
   The expiry job cancels in one transaction; a clash with a concurrent payment rolls the batch back and the next run retries.
 - **Coverage gate (Phase 7):** enforced per service class (70% lines), not on the whole project, so a CI failure
   points at the class that lost its tests. Controllers, DTOs and config are covered by the ITs but not gated.
+- **Docker (Phase 8):** tests are not run inside `docker build` (they need Docker themselves for Testcontainers);
+  CI runs them first and builds the image only after they pass. The image is not pushed to a registry yet.
+  The app container is behind a compose profile so day-to-day development keeps the DB-only workflow.
 - **No message broker in v1.** Use Spring application events instead: publish `OrderPaidEvent` / `OrderCancelledEvent`,
   handle them with `@TransactionalEventListener(phase = AFTER_COMMIT)` (e.g. log + mock confirmation email).
   A real message queue (RabbitMQ, with a consumer that sends emails, retries and a dead-letter queue) is an optional stretch phase.

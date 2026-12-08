@@ -57,6 +57,22 @@ app:
 
 server:
   port: ${SERVER_PORT:8080}
+  # On `docker stop`, finish requests in progress before shutting down.
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Health only: the other actuator endpoints show internals that must not be public.
+        include: health
+  endpoint:
+    health:
+      # Clients see just {"status":"UP"}, not database details.
+      show-details: never
+      probes:
+        # /actuator/health/liveness and /readiness, for Docker or Kubernetes.
+        enabled: true
 
 springdoc:
   swagger-ui:

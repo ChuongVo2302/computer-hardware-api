@@ -1,5 +1,7 @@
 # Computer Hardware Store API
 
+[![CI](https://github.com/ChuongVo2302/computer-hardware-api/actions/workflows/ci.yml/badge.svg)](https://github.com/ChuongVo2302/computer-hardware-api/actions/workflows/ci.yml)
+
 REST API for an online PC-parts shop: a product catalog (CPU, GPU, Motherboard, RAM, PSU, Case, Storage),
 JWT authentication, shopping cart, checkout and payments.
 
@@ -23,20 +25,31 @@ It is tested end to end against a real PostgreSQL.
 - **Consistent JSON errors** for every failure (validation, 401/403, 404, 409 conflicts, bad parameters).
 - **Tests**: unit tests for business rules, and integration tests over real HTTP and PostgreSQL (Testcontainers),
   including one test of the full buying journey. JaCoCo enforces service-layer coverage.
+- **Docker + CI**: multi-stage, layered image running as a non-root user with a healthcheck; GitHub Actions runs
+  every test, then builds the image and calls the running app.
 
 ## Tech stack
 Java 25 · Spring Boot 4.2 · Spring Security · Spring Data JPA (Hibernate) · PostgreSQL 18 · Flyway ·
-jjwt · springdoc-openapi (Swagger UI) · JUnit 5 · Mockito · Testcontainers · JaCoCo · Docker Compose
+jjwt · springdoc-openapi (Swagger UI) · JUnit 5 · Mockito · Testcontainers · JaCoCo · Docker Compose · GitHub Actions
 
 ## Quick start
-Requirements: **JDK 25** and **Docker**. No Maven install is needed: use the included wrapper (`mvnw` / `mvnw.cmd`).
-
+### Everything in Docker (only Docker needed)
 ```bash
-docker compose up -d              # PostgreSQL 18 on localhost:5433
+docker compose --profile app up -d --build    # PostgreSQL + the API, waits for the database first
+docker compose --profile app down             # stop (add -v to also delete the data)
+```
+
+### For development (JDK 25 + Docker)
+No Maven install is needed: use the included wrapper (`mvnw` / `mvnw.cmd`).
+```bash
+docker compose up -d              # PostgreSQL 18 only, on localhost:5433
 ./mvnw spring-boot:run            # Windows: .\mvnw.cmd spring-boot:run
 ```
+
+Either way:
 - API: http://localhost:8080/api/v1
 - Swagger UI: http://localhost:8080/swagger-ui.html (use **Authorize** to paste an access token)
+- Health check: http://localhost:8080/actuator/health
 
 Flyway creates the schema and seeds 7 categories, 13 brands, 14 sample products and a development admin:
 `admin@hardwarestore.local` / `Admin@12345` (change it before deploying anywhere).
@@ -68,7 +81,10 @@ All settings have local-dev defaults in `application.yml` and can be overridden 
 | `ORDER_PAYMENT_TIMEOUT` | `30m` | Unpaid orders older than this are cancelled |
 | `ORDER_EXPIRY_CHECK_INTERVAL` | `1m` | How often the expiry job runs |
 | `MOCK_PAYMENT_WEBHOOK_SECRET` | `dev-webhook-secret` | Required `X-Webhook-Secret` header on the webhook. **Must be set** in any real environment |
-| `SERVER_PORT` | `8080` | HTTP port |
+| `SERVER_PORT` | `8080` | HTTP port (when run with `mvnw`) |
+| `APP_PORT` | `8080` | Host port for the API container (`compose.yaml`) |
+
+In Docker, `compose.yaml` passes `.env` to the app and points it at the `postgres` service itself.
 
 ## API overview
 All endpoints are under `/api/v1`. Full request/response schemas are in Swagger UI.
@@ -135,6 +151,12 @@ Validation errors (400) also list each bad field, e.g. `"fieldErrors": {"phone":
 Coverage report: `target/site/jacoco/index.html` (written by `./mvnw test`). `./mvnw verify` fails if any
 service class drops below 70% line coverage.
 
+### CI
+[GitHub Actions](.github/workflows/ci.yml) runs on every push to `main` and every pull request:
+1. **Build and test**: `./mvnw verify` (all tests + coverage check); the JaCoCo report is uploaded as an artifact.
+2. **Docker image smoke test**: builds the image, starts it with PostgreSQL via `compose.yaml`, waits until both
+   are healthy, then calls `/actuator/health` and the catalog.
+
 ## Project structure
 Package by feature; each feature has `controller → service → repository`, and entities are never returned
 directly (DTOs only).
@@ -152,6 +174,9 @@ src/main/java/com/example/hardwarestore
 src/main/resources
 ├── application.yml
 └── db/migration/   Flyway migrations V1..V9 (schema + seed data)
+Dockerfile          multi-stage build (JDK builds, JRE runs), layered jar, non-root, healthcheck
+compose.yaml        PostgreSQL; plus the app with --profile app
+.github/workflows/  CI
 ```
 
 ## Design notes
@@ -159,6 +184,5 @@ The full plan, progress and the reasoning behind decisions (no MapStruct, no mes
 and cancellations interact) are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Roadmap
-- Dockerfile for the app, and GitHub Actions CI running `mvnw verify`
 - Stripe payment provider (test mode) behind the same `PaymentProvider` interface
 - Optional: RabbitMQ for confirmation emails, PC-build compatibility check, Redis caching

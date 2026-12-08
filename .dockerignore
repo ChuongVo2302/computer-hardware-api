@@ -1,0 +1,14 @@
+# Keep the build context small and free of secrets: only .mvn/, mvnw, pom.xml and src/ are needed.
+.git
+.github
+.idea
+.vscode
+target
+docs
+*.md
+.env
+.env.*
+compose.yaml
+Dockerfile
+.dockerignore
+.mvn/wrapper/maven-wrapper.jar

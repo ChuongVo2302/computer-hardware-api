@@ -16,7 +16,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * Security rules.
  * <ul>
- *   <li>Public: API docs, /api/v1/auth/** (register, login, refresh, logout), reading the catalog
+ *   <li>Public: API docs, the health check (GET /actuator/health), /api/v1/auth/** (register, login, refresh, logout), reading the catalog
  *       (GET on categories, brands, products) and the payment provider's webhook.</li>
  *   <li>ADMIN only: /api/v1/admin/** and changing the catalog (POST/PUT/PATCH/DELETE on categories, brands, products).</li>
  *   <li>CUSTOMER only: /api/v1/cart/**, /api/v1/orders/** and /api/v1/payments/** (admins manage the shop, they don't shop;
@@ -59,6 +59,8 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_DOCS).permitAll()
                         // Spring forwards errors to /error; keep it public so error bodies are not hidden by a 401.
                         .requestMatchers("/error").permitAll()
+                        // Health check for Docker / load balancers; shows only UP or DOWN.
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         // Rules are checked top to bottom: anyone may read the catalog, only ADMIN may change it.
