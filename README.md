@@ -37,6 +37,21 @@ Defaults match `compose.yaml`; see `.env.example`.
 
 A development admin is created by Flyway: `admin@hardwarestore.local` / `Admin@12345`. Change it before deploying.
 
+## Catalog
+Reading is public; creating, updating and deleting needs an ADMIN token.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/v1/categories`, `GET /api/v1/brands` | Full lists, sorted by name |
+| `GET /api/v1/products` | Paged search. Optional filters: `category` and `brand` (slugs), `minPrice`, `maxPrice`, `q` (name or SKU). Sort by `name`, `price` or `createdAt`, e.g. `?category=gpu&maxPrice=600&sort=price,asc` |
+| `GET /api/v1/products/{slug}` | Product details with specs (JSON) and image URLs |
+| `POST/PUT/DELETE /api/v1/categories`, `/brands` | ADMIN. A category or brand that still has products cannot be deleted (409) |
+| `POST /api/v1/products`, `PUT /api/v1/products/{id}` | ADMIN. The slug is generated from the name |
+| `PATCH /api/v1/products/{id}/stock` | ADMIN. Sets the stock quantity |
+| `DELETE /api/v1/products/{id}` | ADMIN. Soft delete: the product is hidden but kept for past orders |
+
+Flyway seeds the 7 categories, 13 brands and 14 sample products.
+
 ## Run tests
 ```bash
 ./mvnw test                   # Docker must be running (Testcontainers starts a throwaway PostgreSQL)
@@ -47,7 +62,10 @@ A development admin is created by Flyway: `admin@hardwarestore.local` / `Admin@1
 src/main/java/com/example/hardwarestore
 ├── auth/       register/login/refresh/logout, JWT service + filter, security rules
 ├── user/       User entity, profile endpoints (/users/me), admin user list
-└── common/     shared code: base entity, error handling, paging DTO, config
+├── category/   product categories (CPU, GPU, ...)
+├── brand/      manufacturers (Intel, AMD, ASUS, ...)
+├── product/    products, search filters (JPA Specifications), stock, soft delete
+└── common/     shared code: base entity, error handling, paging DTO, slugs, config
 src/main/resources
 ├── application.yml
 └── db/migration/   Flyway SQL migrations (V1__..., V2__...)

@@ -19,6 +19,14 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+        # Load lazy collections (e.g. product images) for up to 50 entities in one query instead of one query each.
+        default_batch_fetch_size: 50
+
+  data:
+    web:
+      pageable:
+        # A client asking for ?size=100000 gets 100 rows, not the whole table.
+        max-page-size: 100
 
   flyway:
     enabled: true

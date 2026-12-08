@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -15,8 +16,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * Security rules.
  * <ul>
- *   <li>Public: API docs and /api/v1/auth/** (register, login, refresh, logout).</li>
- *   <li>ADMIN only: /api/v1/admin/**.</li>
+ *   <li>Public: API docs, /api/v1/auth/** (register, login, refresh, logout) and reading the catalog
+ *       (GET on categories, brands, products).</li>
+ *   <li>ADMIN only: /api/v1/admin/** and changing the catalog (POST/PUT/PATCH/DELETE on categories, brands, products).</li>
  *   <li>Everything else: any logged-in user.</li>
  * </ul>
  * Login state comes only from the JWT access token (see {@link JwtAuthFilter}); there are no server sessions.
@@ -30,6 +32,12 @@ public class SecurityConfig {
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",
+    };
+
+    private static final String[] CATALOG = {
+            "/api/v1/categories/**",
+            "/api/v1/brands/**",
+            "/api/v1/products/**",
     };
 
     private final JwtService jwtService;
@@ -51,6 +59,9 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        // Rules are checked top to bottom: anyone may read the catalog, only ADMIN may change it.
+                        .requestMatchers(HttpMethod.GET, CATALOG).permitAll()
+                        .requestMatchers(CATALOG).hasRole("ADMIN")
                         .anyRequest().authenticated())
                 // Read the JWT before Spring's own login filter would run.
                 .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
