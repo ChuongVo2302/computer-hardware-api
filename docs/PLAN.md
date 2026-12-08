@@ -15,7 +15,11 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
   JSONB specs, image URLs, soft delete, PATCH stock, @Version on Product, seed catalog in V6)
 - [x] Phase 4 — cart (CUSTOMER-only, one cart per user created on first add, re-adding merges quantity,
   max 10 per product and never above stock, live prices (snapshot at checkout), unavailable items flagged, V7)
-- [ ] Phase 5 — orders/checkout
+- [x] Phase 5 — orders/checkout (CUSTOMER-only /orders, checkout in one transaction: all cart problems reported
+  at once (409), stock decremented under Product @Version, name/SKU/price snapshot, cart cleared;
+  random order codes `HS-yyMMdd-XXXXXXXX`; status machine in OrderStatus, @Version on Order;
+  cancel only while PENDING_PAYMENT (restores stock); admin list/filter/detail and PATCH status,
+  PAID only via payment (Phase 6); shipping address embedded in the order, V8)
 - [ ] Phase 6 — payment (mock)
 - [ ] Phase 7 — end-to-end test, coverage report, README polish
 - [ ] Phase 8 — Docker + CI
@@ -149,8 +153,11 @@ Examples per phase:
 - Deferred: PC build compatibility check, reviews/ratings
 - **No MapStruct.** DTOs are small, and request → entity mapping contains business logic (trimming, slug generation,
   SKU normalization, category/brand lookups that fail with 400), which belongs in the service, not in a mapper.
-  Entity → DTO mapping uses static `XxxResponse.from(entity)` methods. Revisit if DTOs grow large or repetitive
-  (e.g. in Phase 5 orders); MapStruct can then replace the `from()` methods one at a time.
+  Entity → DTO mapping uses static `XxxResponse.from(entity)` methods. Revisit if DTOs grow large or repetitive;
+  MapStruct can then replace the `from()` methods one at a time. (Re-checked in Phase 5: order DTOs stayed small.)
+- **Orders: PAID is never set by hand.** Admin can move PAID → SHIPPING → DELIVERED or cancel an unpaid order;
+  only a successful payment (Phase 6) sets PAID. A paid order cannot be cancelled (would need a refund).
+  `OrderCancelledEvent` / `OrderPaidEvent` are added in Phase 6 together with the payment flow.
 - **No message broker in v1.** Use Spring application events instead: publish `OrderPaidEvent` / `OrderCancelledEvent`,
   handle them with `@TransactionalEventListener(phase = AFTER_COMMIT)` (e.g. log + mock confirmation email).
   A real message queue (RabbitMQ, with a consumer that sends emails, retries and a dead-letter queue) is an optional stretch phase.
