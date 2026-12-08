@@ -16,10 +16,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * Security rules.
  * <ul>
- *   <li>Public: API docs, /api/v1/auth/** (register, login, refresh, logout) and reading the catalog
- *       (GET on categories, brands, products).</li>
+ *   <li>Public: API docs, /api/v1/auth/** (register, login, refresh, logout), reading the catalog
+ *       (GET on categories, brands, products) and the payment provider's webhook.</li>
  *   <li>ADMIN only: /api/v1/admin/** and changing the catalog (POST/PUT/PATCH/DELETE on categories, brands, products).</li>
- *   <li>CUSTOMER only: /api/v1/cart/** and /api/v1/orders/** (admins manage the shop, they don't shop;
+ *   <li>CUSTOMER only: /api/v1/cart/**, /api/v1/orders/** and /api/v1/payments/** (admins manage the shop, they don't shop;
  *       they see all orders under /api/v1/admin/orders).</li>
  *   <li>Everything else: any logged-in user.</li>
  * </ul>
@@ -64,7 +64,10 @@ public class SecurityConfig {
                         // Rules are checked top to bottom: anyone may read the catalog, only ADMIN may change it.
                         .requestMatchers(HttpMethod.GET, CATALOG).permitAll()
                         .requestMatchers(CATALOG).hasRole("ADMIN")
-                        .requestMatchers("/api/v1/cart/**", "/api/v1/orders/**").hasRole("CUSTOMER")
+                        // The payment provider has no JWT; the webhook checks the provider's own proof instead.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
+                        .requestMatchers("/api/v1/cart/**", "/api/v1/orders/**", "/api/v1/payments/**")
+                        .hasRole("CUSTOMER")
                         .anyRequest().authenticated())
                 // Read the JWT before Spring's own login filter would run.
                 .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)

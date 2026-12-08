@@ -42,6 +42,18 @@ app:
     secret: ${JWT_SECRET:6H5e2eT3HSA3XM1nqyJU03hu0go1zorQ5g9PRnRuoP54snaKcU7lLIo1sVIDz9eAp0y1ArjaCskWI3tRrddFqA==}
     access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:15m}
     refresh-token-ttl: ${JWT_REFRESH_TOKEN_TTL:7d}
+  orders:
+    # An order not paid within this time is cancelled and its stock goes back on sale.
+    payment-timeout: ${ORDER_PAYMENT_TIMEOUT:30m}
+    expiry-check-interval: ${ORDER_EXPIRY_CHECK_INTERVAL:1m}
+  payment:
+    # Which PaymentProvider to use. Only "mock" exists for now.
+    provider: ${PAYMENT_PROVIDER:mock}
+    mock:
+      # The webhook caller must send this in the X-Webhook-Secret header.
+      # The default is for local dev only: set MOCK_PAYMENT_WEBHOOK_SECRET in every real environment.
+      webhook-secret: ${MOCK_PAYMENT_WEBHOOK_SECRET:dev-webhook-secret}
+      checkout-base-url: ${MOCK_PAYMENT_CHECKOUT_URL:https://pay.mock.local/checkout}
 
 server:
   port: ${SERVER_PORT:8080}

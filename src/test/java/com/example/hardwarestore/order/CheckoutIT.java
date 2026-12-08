@@ -10,7 +10,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -47,8 +46,6 @@ class CheckoutIT {
 
     @Autowired
     private MockMvc mockMvc;
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void setUpCatalogOnce() throws Exception {
@@ -199,7 +196,7 @@ class CheckoutIT {
         as(adminToken, patch(statusUrl), "{\"status\": \"PAID\"}").andExpect(status().isBadRequest());
         as(adminToken, patch(statusUrl), "{\"status\": \"SHIPPING\"}").andExpect(status().isConflict());
 
-        markPaid(code);
+        markPaid(token, code);
         as(token, post("/api/v1/orders/%s/cancel".formatted(code)), null).andExpect(status().isConflict());
         as(adminToken, get("/api/v1/admin/orders?status=PAID&size=100"), null)
                 .andExpect(status().isOk())
@@ -222,9 +219,17 @@ class CheckoutIT {
     private record TestProduct(long id, String slug, String suffix) {
     }
 
-    /** Phase 6 will do this through a payment; until then the test sets it directly. */
-    private void markPaid(String code) {
-        jdbcTemplate.update("UPDATE orders SET status = 'PAID' WHERE order_code = ?", code);
+    /** Pays through the real flow: start a payment, then the (mock) provider reports success. */
+    private void markPaid(String token, String code) throws Exception {
+        String body = as(token, post("/api/v1/payments"), "{\"orderCode\": \"%s\", \"method\": \"CARD\"}".formatted(code))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(post("/api/v1/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Webhook-Secret", "dev-webhook-secret")
+                        .content("{\"transactionId\": \"%s\", \"status\": \"SUCCEEDED\"}"
+                                .formatted(JsonPath.<String>read(body, "$.transactionId"))))
+                .andExpect(status().isOk());
     }
 
     private void expectStock(TestProduct product, int stock) throws Exception {

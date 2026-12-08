@@ -9,6 +9,8 @@ import com.example.hardwarestore.common.exception.ConflictException;
 import com.example.hardwarestore.common.exception.ResourceNotFoundException;
 import com.example.hardwarestore.order.dto.CheckoutRequest;
 import com.example.hardwarestore.order.dto.OrderResponse;
+import com.example.hardwarestore.order.event.OrderCancelledEvent;
+import com.example.hardwarestore.order.event.OrderPaidEvent;
 import com.example.hardwarestore.product.Product;
 import com.example.hardwarestore.user.User;
 import org.junit.jupiter.api.Test;
@@ -19,9 +21,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -38,6 +44,8 @@ class OrderServiceTest {
 
     private static final Long USER_ID = 1L;
     private static final String CODE = "HS-261209-ABCDEFGH";
+    /** What getId() returns on a Mockito mock of User. */
+    private static final Long MOCK_USER_ID = 0L;
     private static final CheckoutRequest SHIPPING = new CheckoutRequest(
             "  Jane Doe ", "+84 912 345 678", "1 Main Street", "Hanoi", "   ");
 
@@ -45,6 +53,8 @@ class OrderServiceTest {
     private OrderRepository orderRepository;
     @Mock
     private CartRepository cartRepository;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private OrderService orderService;
@@ -147,6 +157,7 @@ class OrderServiceTest {
 
         assertThat(response.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(gpu.getStockQuantity()).isEqualTo(5);
+        verify(eventPublisher).publishEvent(new OrderCancelledEvent(CODE, MOCK_USER_ID, "cancelled by customer"));
     }
 
     @Test
@@ -169,6 +180,47 @@ class OrderServiceTest {
         assertThatThrownBy(() -> orderService.getMyOrder(USER_ID, CODE))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Order not found with code '%s'".formatted(CODE));
+    }
+
+    // ---------- payment ----------
+
+    @Test
+    void markPaid_setsPaidAndPublishesEvent() {
+        Order order = order(product(7L, "500.00", 3), 2);
+
+        orderService.markPaid(order);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        verify(eventPublisher).publishEvent(new OrderPaidEvent(CODE, MOCK_USER_ID, new BigDecimal("1000.00")));
+    }
+
+    @Test
+    void cancelUnpaid_givesStockBackAndPublishesReason() {
+        Product gpu = product(7L, "500.00", 3);
+        Order order = order(gpu, 2);
+
+        orderService.cancelUnpaid(order, "payment failed: Card declined");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(gpu.getStockQuantity()).isEqualTo(5);
+        verify(eventPublisher).publishEvent(new OrderCancelledEvent(CODE, MOCK_USER_ID, "payment failed: Card declined"));
+    }
+
+    @Test
+    void cancelExpiredOrders_cancelsEveryUnpaidOrderFound() {
+        Product gpu = product(7L, "500.00", 3);
+        Product ram = product(8L, "50.00", 0);
+        Instant cutoff = Instant.parse("2026-12-09T10:00:00Z");
+        when(orderRepository.findByStatusAndCreatedAtBefore(OrderStatus.PENDING_PAYMENT, cutoff))
+                .thenReturn(List.of(order(gpu, 2), order(ram, 1)));
+
+        int cancelled = orderService.cancelExpiredOrders(cutoff);
+
+        assertThat(cancelled).isEqualTo(2);
+        assertThat(gpu.getStockQuantity()).isEqualTo(5);
+        assertThat(ram.getStockQuantity()).isEqualTo(1);
+        verify(eventPublisher, times(2))
+                .publishEvent(new OrderCancelledEvent(CODE, MOCK_USER_ID, "payment not received in time"));
     }
 
     // ---------- admin status changes ----------

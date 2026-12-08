@@ -10,14 +10,20 @@ import com.example.hardwarestore.common.exception.ResourceNotFoundException;
 import com.example.hardwarestore.order.dto.CheckoutRequest;
 import com.example.hardwarestore.order.dto.OrderResponse;
 import com.example.hardwarestore.order.dto.OrderSummaryResponse;
+import com.example.hardwarestore.order.event.OrderCancelledEvent;
+import com.example.hardwarestore.order.event.OrderPaidEvent;
 import com.example.hardwarestore.product.Product;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -26,7 +32,10 @@ import java.util.List;
  * Stock: checkout takes it, cancelling gives it back. Two customers buying the last unit at the same moment
  * both read stock 1, but {@code @Version} on Product lets only the first update commit; the second gets 409
  * and, on retry, sees that the product is out of stock. No database row locks are held while waiting.
+ * <p>
+ * Every move to PAID or CANCELLED publishes an {@link OrderPaidEvent} / {@link OrderCancelledEvent}.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderService {
@@ -36,6 +45,7 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final CartRepository cartRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ---------- customer ----------
 
@@ -87,8 +97,42 @@ public class OrderService {
             throw new ConflictException("Only orders waiting for payment can be cancelled, this order is %s"
                     .formatted(order.getStatus()));
         }
-        cancel(order);
+        cancel(order, "cancelled by customer");
         return OrderResponse.from(order);
+    }
+
+    // ---------- payment ----------
+
+    /**
+     * Called by the payment flow when the money arrived. {@code MANDATORY}: must run inside the caller's
+     * transaction, so the payment and the order are saved together or not at all.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markPaid(Order order) {
+        order.changeStatus(OrderStatus.PAID);
+        eventPublisher.publishEvent(new OrderPaidEvent(order.getOrderCode(), order.getUser().getId(),
+                order.getTotalAmount()));
+    }
+
+    /** Called by the payment flow when the payment failed: the order is cancelled and its stock given back. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void cancelUnpaid(Order order, String reason) {
+        cancel(order, reason);
+    }
+
+    /**
+     * Cancels orders still waiting for payment that were placed before {@code placedBefore}, so unpaid
+     * orders do not hold stock forever. Runs as one transaction: if a payment changes one of these orders
+     * at the same moment, the whole batch rolls back (409 from @Version) and the next run tries again.
+     *
+     * @return how many orders were cancelled
+     */
+    @Transactional
+    public int cancelExpiredOrders(Instant placedBefore) {
+        List<Order> expired = orderRepository.findByStatusAndCreatedAtBefore(OrderStatus.PENDING_PAYMENT,
+                placedBefore);
+        expired.forEach(order -> cancel(order, "payment not received in time"));
+        return expired.size();
     }
 
     // ---------- admin ----------
@@ -109,7 +153,7 @@ public class OrderService {
 
     /**
      * Admin moves an order along: PAID → SHIPPING → DELIVERED, or cancels one that is not paid yet.
-     * PAID cannot be set by hand: only a successful payment does that (Phase 6).
+     * PAID cannot be set by hand: only a successful payment does that ({@link #markPaid}).
      */
     @Transactional
     public OrderResponse updateStatus(String orderCode, OrderStatus newStatus) {
@@ -122,7 +166,7 @@ public class OrderService {
                     .formatted(order.getStatus(), newStatus));
         }
         if (newStatus == OrderStatus.CANCELLED) {
-            cancel(order);
+            cancel(order, "cancelled by the shop");
         } else {
             order.changeStatus(newStatus);
         }
@@ -132,12 +176,14 @@ public class OrderService {
     // ---------- helpers ----------
 
     /** Gives the stock back. Also for products removed from the catalog since: the units still exist. */
-    private static void cancel(Order order) {
+    private void cancel(Order order, String reason) {
         order.changeStatus(OrderStatus.CANCELLED);
         for (OrderItem item : order.getItems()) {
             Product product = item.getProduct();
             product.setStockQuantity(product.getStockQuantity() + item.getQuantity());
         }
+        log.info("Order {} cancelled: {}", order.getOrderCode(), reason);
+        eventPublisher.publishEvent(new OrderCancelledEvent(order.getOrderCode(), order.getUser().getId(), reason));
     }
 
     private static String describeProblem(CartItem item) {

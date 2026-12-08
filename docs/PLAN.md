@@ -20,7 +20,11 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
   random order codes `HS-yyMMdd-XXXXXXXX`; status machine in OrderStatus, @Version on Order;
   cancel only while PENDING_PAYMENT (restores stock); admin list/filter/detail and PATCH status,
   PAID only via payment (Phase 6); shipping address embedded in the order, V8)
-- [ ] Phase 6 — payment (mock)
+- [x] Phase 6 — payment (mock) (`PaymentProvider` interface + `MockPaymentProvider`, one payment per order,
+  amount always taken from the order; CUSTOMER-only POST /payments and GET /payments/{orderCode};
+  public POST /payments/webhook checked by the provider (mock: `X-Webhook-Secret` header), repeated webhooks ignored;
+  success → PAID, failure → CANCELLED + stock back; unpaid orders auto-cancelled after `app.orders.payment-timeout`
+  (30m, scheduled job); `OrderPaidEvent` / `OrderCancelledEvent` + AFTER_COMMIT listener (mock email log), V9)
 - [ ] Phase 7 — end-to-end test, coverage report, README polish
 - [ ] Phase 8 — Docker + CI
 
@@ -158,6 +162,12 @@ Examples per phase:
 - **Orders: PAID is never set by hand.** Admin can move PAID → SHIPPING → DELIVERED or cancel an unpaid order;
   only a successful payment (Phase 6) sets PAID. A paid order cannot be cancelled (would need a refund).
   `OrderCancelledEvent` / `OrderPaidEvent` are added in Phase 6 together with the payment flow.
+- **Payments (Phase 6):** one payment per order; a failed payment cancels the order (no retry on the same order).
+  The mock webhook is authenticated with a shared-secret header (compared in constant time), enough for a mock;
+  Stripe will verify its signed payload through the same `PaymentProvider.readWebhook(rawBody, headers)`.
+  A success that arrives after the order was cancelled/expired is recorded on the payment, the order stays
+  CANCELLED and a warning is logged for a manual refund (refunds are out of scope).
+  The expiry job cancels in one transaction; a clash with a concurrent payment rolls the batch back and the next run retries.
 - **No message broker in v1.** Use Spring application events instead: publish `OrderPaidEvent` / `OrderCancelledEvent`,
   handle them with `@TransactionalEventListener(phase = AFTER_COMMIT)` (e.g. log + mock confirmation email).
   A real message queue (RabbitMQ, with a consumer that sends emails, retries and a dead-letter queue) is an optional stretch phase.
