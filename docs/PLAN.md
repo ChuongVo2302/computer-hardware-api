@@ -25,7 +25,11 @@ The goal is a clean, realistic project that shows standard Spring Boot skills an
   public POST /payments/webhook checked by the provider (mock: `X-Webhook-Secret` header), repeated webhooks ignored;
   success → PAID, failure → CANCELLED + stock back; unpaid orders auto-cancelled after `app.orders.payment-timeout`
   (30m, scheduled job); `OrderPaidEvent` / `OrderCancelledEvent` + AFTER_COMMIT listener (mock email log), V9)
-- [ ] Phase 7 — end-to-end test, coverage report, README polish
+- [x] Phase 7 — end-to-end test, coverage report, README polish (`BuyingJourneyIT`: admin stocks the shop →
+  customer registers, logs in, searches, fills cart, refreshes token, checks out, pays, webhook → PAID → admin ships
+  → DELIVERED → logout; JaCoCo 0.8.16: report on `mvnw test`, `mvnw verify` fails if any `*Service` < 70% lines;
+  gaps filled: `BrandServiceTest`, `GlobalExceptionHandlerTest`, `ErrorResponseIT`; Mockito loaded as a `-javaagent`
+  (JDK 25 warns about self-attach); README rewritten for the full API. ~97% line / ~92% branch coverage overall)
 - [ ] Phase 8 — Docker + CI
 
 ## Tech stack
@@ -168,6 +172,8 @@ Examples per phase:
   A success that arrives after the order was cancelled/expired is recorded on the payment, the order stays
   CANCELLED and a warning is logged for a manual refund (refunds are out of scope).
   The expiry job cancels in one transaction; a clash with a concurrent payment rolls the batch back and the next run retries.
+- **Coverage gate (Phase 7):** enforced per service class (70% lines), not on the whole project, so a CI failure
+  points at the class that lost its tests. Controllers, DTOs and config are covered by the ITs but not gated.
 - **No message broker in v1.** Use Spring application events instead: publish `OrderPaidEvent` / `OrderCancelledEvent`,
   handle them with `@TransactionalEventListener(phase = AFTER_COMMIT)` (e.g. log + mock confirmation email).
   A real message queue (RabbitMQ, with a consumer that sends emails, retries and a dead-letter queue) is an optional stretch phase.
