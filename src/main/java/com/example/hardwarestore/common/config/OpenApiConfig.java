@@ -24,7 +24,7 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Computer Hardware Store API")
-                        .description("REST API for selling PC parts: products, cart, orders and payments")
+                        .description("REST API for selling PC parts: products and a shopping cart")
                         .version("v1"))
                 .components(new Components()
                         .addSecuritySchemes(BEARER_AUTH, new SecurityScheme()

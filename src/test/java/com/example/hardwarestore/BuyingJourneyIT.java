@@ -2,11 +2,8 @@ package com.example.hardwarestore;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -18,8 +15,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.util.List;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,28 +22,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The whole buying journey in one story, over real HTTP + real PostgreSQL, the way a client app would call the API:
+ * The whole shopping journey in one story, over real HTTP + real PostgreSQL, the way a client app would call the API:
  * <ol>
  *   <li>the admin puts two new parts on sale (in the seeded GPU and CPU categories)</li>
  *   <li>a customer registers, logs in, finds the parts and fills a cart</li>
- *   <li>the customer checks out and pays; the payment provider confirms through the webhook</li>
- *   <li>the admin ships the order and marks it delivered; the customer sees every step</li>
+ *   <li>the customer refreshes the access token, then logs out</li>
  * </ol>
  * Feature-level edge cases live in the per-feature ITs; this test proves the pieces fit together.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
-@ExtendWith(OutputCaptureExtension.class)
 class BuyingJourneyIT {
-
-    private static final String WEBHOOK_SECRET = "dev-webhook-secret"; // default in application.yml
 
     @Autowired
     private MockMvc mockMvc;
 
     @Test
-    void customerBuysPartsPaysAndReceivesTheOrder(CapturedOutput output) throws Exception {
+    void customerFindsPartsAndFillsTheCart() throws Exception {
         String run = UUID.randomUUID().toString().substring(0, 8);
 
         // ---------- 1. the admin stocks the shop ----------
@@ -103,7 +94,11 @@ class BuyingJourneyIT {
                 .andExpect(jsonPath("$.totalQuantity").value(4))
                 .andExpect(jsonPath("$.subtotal").value(1698.98)); // 2 x 599.99 + 2 x 249.50
 
-        // the access token is short-lived: the app swaps the refresh token for a new pair and carries on
+        // the cart only checks stock, it does not take it
+        expectStock(gpuSlug, 10);
+        expectStock("journey-ryzen-chip-" + run, 5);
+
+        // ---------- 5. the access token is short-lived: the app swaps the refresh token for a new pair ----------
         String refreshed = mockMvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\": \"%s\"}".formatted(refreshToken)))
                 .andExpect(status().isOk())
@@ -111,55 +106,9 @@ class BuyingJourneyIT {
         customer = JsonPath.read(refreshed, "$.accessToken");
         refreshToken = JsonPath.read(refreshed, "$.refreshToken");
 
-        // ---------- 5. checkout ----------
-        String order = as(customer, post("/api/v1/orders/checkout"), """
-                {"recipientName": "Journey Buyer", "phone": "+84 912 345 678",
-                 "addressLine": "1 Main Street", "city": "Hanoi"}
-                """)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
-                .andExpect(jsonPath("$.totalAmount").value(1698.98))
-                .andReturn().getResponse().getContentAsString();
-        String code = JsonPath.read(order, "$.orderCode");
+        as(customer, get("/api/v1/cart"), null).andExpect(jsonPath("$.totalQuantity").value(4));
 
-        as(customer, get("/api/v1/cart"), null).andExpect(jsonPath("$.items.length()").value(0));
-        expectStock(gpuSlug, 8);
-
-        // ---------- 6. pay ----------
-        String payment = as(customer, post("/api/v1/payments"),
-                "{\"orderCode\": \"%s\", \"method\": \"CARD\"}".formatted(code))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.amount").value(1698.98))
-                .andReturn().getResponse().getContentAsString();
-        String transactionId = JsonPath.read(payment, "$.transactionId");
-
-        // the customer pays on the provider's page; the provider then calls our webhook
-        mockMvc.perform(post("/api/v1/payments/webhook").contentType(MediaType.APPLICATION_JSON)
-                        .header("X-Webhook-Secret", WEBHOOK_SECRET)
-                        .content("{\"transactionId\": \"%s\", \"status\": \"SUCCEEDED\"}".formatted(transactionId)))
-                .andExpect(status().isOk());
-
-        as(customer, get("/api/v1/orders/" + code), null).andExpect(jsonPath("$.status").value("PAID"));
-        as(customer, get("/api/v1/payments/" + code), null).andExpect(jsonPath("$.status").value("SUCCEEDED"));
-        // the confirmation "email" is sent only after the payment was committed
-        assertThat(output).contains("[mock email]", "order %s is being prepared".formatted(code));
-
-        // ---------- 7. the admin ships it ----------
-        as(admin, get("/api/v1/admin/orders?status=PAID&size=100"), null)
-                .andExpect(jsonPath("$.content[*].orderCode").value(hasItem(code)));
-        String statusUrl = "/api/v1/admin/orders/%s/status".formatted(code);
-        as(admin, patch(statusUrl), "{\"status\": \"SHIPPING\"}").andExpect(status().isOk());
-        as(customer, get("/api/v1/orders/" + code), null).andExpect(jsonPath("$.status").value("SHIPPING"));
-        as(admin, patch(statusUrl), "{\"status\": \"DELIVERED\"}").andExpect(status().isOk());
-
-        // ---------- 8. the customer sees the finished order, then logs out ----------
-        as(customer, get("/api/v1/orders"), null)
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.content[0].orderCode").value(code))
-                .andExpect(jsonPath("$.content[0].status").value("DELIVERED"));
-        expectStock(gpuSlug, 8);
-        expectStock("journey-ryzen-chip-" + run, 3);
-
+        // ---------- 6. the customer logs out; the refresh token stops working ----------
         mockMvc.perform(post("/api/v1/auth/logout").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\": \"%s\"}".formatted(refreshToken)))
                 .andExpect(status().isNoContent());

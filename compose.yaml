@@ -32,7 +32,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    # Secrets such as JWT_SECRET and MOCK_PAYMENT_WEBHOOK_SECRET are passed on from .env when set;
+    # Secrets such as JWT_SECRET are passed on from .env when set;
     # otherwise the app uses its local-dev defaults from application.yml.
     env_file:
       - path: .env

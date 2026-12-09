@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * The whole cart. {@code subtotal} adds up every line, including unavailable ones, so the client
- * can show what the cart would cost; checkout re-checks stock and prices anyway.
+ * can show what the cart would cost.
  */
 public record CartResponse(
         List<CartItemResponse> items,

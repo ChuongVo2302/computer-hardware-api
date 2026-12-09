@@ -68,9 +68,9 @@ class ErrorResponseIT {
 
     @Test
     void parameterOfWrongType_returns400NamingTheParameter() throws Exception {
-        asAdmin(get("/api/v1/admin/orders").param("status", "LOST"))
+        asAdmin(delete("/api/v1/brands/abc"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Invalid value 'LOST' for parameter 'status'"));
+                .andExpect(jsonPath("$.message").value("Invalid value 'abc' for parameter 'id'"));
     }
 
     @Test

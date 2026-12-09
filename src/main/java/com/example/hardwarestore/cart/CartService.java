@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>A product appears once per cart; adding it again adds to the quantity.</li>
  *   <li>Quantity per product is 1..{@value #MAX_QUANTITY_PER_PRODUCT} and never more than the stock.</li>
  * </ul>
- * Stock is only checked here, not reserved: it is decremented at checkout (Phase 5).
+ * Stock is only checked here, not reserved: adding to the cart never changes a product's stock.
  */
 @Service
 @RequiredArgsConstructor

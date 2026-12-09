@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 
 /**
  * One cart line with the product's current price.
- * {@code available = false} means checkout will refuse this line: the product was removed from the catalog
+ * {@code available = false} means this line cannot be bought right now: the product was removed from the catalog
  * or there is less stock than {@code quantity}.
  */
 public record CartItemResponse(
