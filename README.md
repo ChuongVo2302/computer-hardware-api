@@ -105,6 +105,8 @@ All endpoints are under `/api/v1`. Full request/response schemas are in Swagger 
 refresh token to get a new pair. Each refresh token works only once.
 
 **Product search:** `GET /products?category=gpu&brand=nvidia&minPrice=300&maxPrice=700&q=rtx&sort=price,asc&page=0&size=20`.
+`q` is split into words on spaces and hyphens, and every word must appear in the name or SKU, in any order
+(`q=core i5 14600k` and `q=intel-core-i5` both find "Intel Core i5-14600K").
 Sort by `name`, `price` or `createdAt`. Deleted products are hidden but kept, because past orders refer to them.
 
 **Cart rules:** one cart per customer. Adding a product again adds to its quantity, up to 10 per product and never
@@ -178,11 +180,3 @@ Dockerfile          multi-stage build (JDK builds, JRE runs), layered jar, non-r
 compose.yaml        PostgreSQL; plus the app with --profile app
 .github/workflows/  CI
 ```
-
-## Design notes
-The full plan, progress and the reasoning behind decisions (no MapStruct, no message broker in v1, how payments
-and cancellations interact) are in [docs/PLAN.md](docs/PLAN.md).
-
-## Roadmap
-- Stripe payment provider (test mode) behind the same `PaymentProvider` interface
-- Optional: RabbitMQ for confirmation emails, PC-build compatibility check, Redis caching
