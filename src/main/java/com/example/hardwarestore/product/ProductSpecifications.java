@@ -5,6 +5,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -17,6 +18,8 @@ import java.util.Locale;
 final class ProductSpecifications {
 
     private static final char LIKE_ESCAPE = '\\';
+    private static final String WORD_SEPARATORS = "[\\s-]+";
+    static final int MAX_SEARCH_WORDS = 5;
 
     private ProductSpecifications() {
     }
@@ -37,9 +40,23 @@ final class ProductSpecifications {
             conditions.add(priceAtMost(filter.maxPrice()));
         }
         if (hasText(filter.q())) {
-            conditions.add(nameOrSkuContains(normalize(filter.q())));
+            searchWords(filter.q()).forEach(word -> conditions.add(nameOrSkuContains(word)));
         }
         return Specification.allOf(conditions);
+    }
+
+    /**
+     * Splits the search text into words on spaces and hyphens, so "intel-core-i5", "core i5 14600k" and
+     * "i5 intel" all find "Intel Core i5-14600K": every word must appear in the name or SKU, in any order.
+     * Repeated words count once, and only the first {@value #MAX_SEARCH_WORDS} are used, which keeps the
+     * WHERE clause small however long the text is.
+     */
+    static List<String> searchWords(String q) {
+        return Arrays.stream(normalize(q).split(WORD_SEPARATORS))
+                .filter(word -> !word.isEmpty())
+                .distinct()
+                .limit(MAX_SEARCH_WORDS)
+                .toList();
     }
 
     private static Specification<Product> isActive() {

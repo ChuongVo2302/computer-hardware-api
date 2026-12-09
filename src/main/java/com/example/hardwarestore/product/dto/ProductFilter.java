@@ -20,7 +20,8 @@ public record ProductFilter(
         @PositiveOrZero
         BigDecimal maxPrice,
 
-        @Schema(description = "Text to search in the product name or SKU", example = "rtx")
+        @Schema(description = "Words to search in the product name or SKU, in any order (split on spaces and hyphens)",
+                example = "rtx 4070")
         @Size(max = 100)
         String q
 ) {

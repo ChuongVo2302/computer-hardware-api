@@ -128,6 +128,31 @@ class ProductControllerIT {
     }
 
     @Test
+    void textSearchMatchesEveryWordInAnyOrder() throws Exception {
+        String suffix = randomSuffix();
+        long categoryId = createCategory("IT Category " + suffix);
+        long brandId = createBrand("IT Brand " + suffix);
+        String i5 = "I5-" + suffix.toUpperCase();
+        String i7 = "BOXED-" + suffix.toUpperCase(); // "boxed" is only in the SKU, not the name
+        createProduct(i5, "Acme Core i5-14600K " + suffix, "300.00", categoryId, brandId);
+        createProduct(i7, "Acme Core i7-14700K " + suffix, "400.00", categoryId, brandId);
+        String category = "category=it-category-" + suffix + "&q=";
+
+        // hyphens split words like spaces, so a slug-like query works
+        search(category + "acme-core-i5").andExpect(jsonPath("$.content[*].sku", contains(i5)));
+        // the words don't have to be next to each other in the name
+        search(category + "core i5 14600k").andExpect(jsonPath("$.content[*].sku", contains(i5)));
+        // any order, any case
+        search(category + "14600K ACME").andExpect(jsonPath("$.content[*].sku", contains(i5)));
+        // a word can match the SKU while another matches the name
+        search(category + "boxed acme").andExpect(jsonPath("$.content[*].sku", contains(i7)));
+        // one word matching both
+        search(category + "core").andExpect(jsonPath("$.content[*].sku", containsInAnyOrder(i5, i7)));
+        // every word must match
+        search(category + "core i9").andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
     void searchWithNotAllowedSortFieldReturns400() throws Exception {
         mockMvc.perform(get("/api/v1/products").param("sort", "version,asc"))
                 .andExpect(status().isBadRequest());
