@@ -44,3 +44,6 @@ target/
 
 PLAN.md
 LEARNING.md
+
+.agents/
+skills-lock.json
